@@ -21,7 +21,7 @@ You do not need to write Python to complete the walkthrough. Each `lab.py` comma
 
 ## 1. Set up the local environment
 
-Install Python 3.11–3.13 and Docker Desktop with Linux containers. Start Docker Desktop and wait until its engine is running. Allow several GB of disk space for images, models, and Python packages. Internet access is required for the initial downloads; subsequent inference and retrieval run locally. This lab and the MCP Campus Resource Finder share the Docker image `ollama/ollama:0.12.11` and the Docker volume `cse455-ollama-models`. Each lab pulls its own models into that shared volume; each model is downloaded only once and remains available when you switch labs.
+Install Python 3.11–3.13 and Docker Desktop with Linux containers. Start Docker Desktop and wait until its engine is running. Allow several GB of disk space for images, models, and Python packages. Internet access is required for the initial downloads. Complete this lab before the MCP Campus Resource Finder. The setup prepares the Docker image `ollama/ollama:0.12.11` and the shared model volume `cse455-ollama-models` for both labs.
 
 [Download contextual-retrieval-solution.zip](../course/data/contextual-retrieval-solution.zip)
 
@@ -106,7 +106,7 @@ This lab uses a simple paragraph splitter, no overlap, and Markdown with a known
 
 ## 3. Generate context and store embeddings
 
-Open `prompts/context.txt` and find `contextualize()` in `solution.py`. The runner sends the **whole current guide** and one **specific paragraph** to the local language model. The model is asked to produce a short context describing where that paragraph fits. `lab.py` prepends the generated context to the original paragraph for contextual indexing.
+Open `prompts/context.txt` and find `contextualize()` in `solution.py`. The runner sends the **whole current guide** and one **specific paragraph** to the local language model. The model is asked to produce a short context describing where that paragraph fits. For contextual indexing, `lab.py` prepends the guide title and generated context to the original paragraph. The title preserves the product and version when the model leaves them out.
 
 Build the index:
 
@@ -122,9 +122,9 @@ Inspect the stored rows:
 docker compose exec db psql -U lab -d contextual_lab -c "SELECT id, context, text FROM lab_chunks ORDER BY id;"
 ```
 
-Read a generated context alongside its original guide. Does it identify the right product and version? The model may omit or invent details, so context is an indexing aid rather than authoritative evidence. The table also stores the original passage, title, and both vectors. Searches use exact pgvector cosine distance; an approximate vector index is unnecessary for this tiny collection.
+Read a stored context alongside its original guide. The title at the start comes from the guide. Check whether the generated sentence that follows adds useful information and whether the passage supports it. The table also stores the original passage, title, and both vectors. Searches use exact pgvector cosine distance for this small collection.
 
-In `lab.py`, look at `ingest()` and `embed()` to trace the model calls and SQL inserts. Anthropic's article discusses prompt caching to reduce repeated processing of the full document; this example sends the short guide on each context-generation call and does not implement caching. For a sufficiently small collection that fits in a model's context window, consider whether sending the whole collection directly might be simpler than retrieval.
+In `lab.py`, look at `ingest()` and `embed()` to trace the model calls and SQL inserts. The runner disables Ollama’s thinking mode so the short generation budget is available for the context, reranking score, or answer. This example sends the short guide on each context-generation call. Anthropic’s article discusses prompt caching to reduce that repeated work. For a small collection that fits in the model’s context window, consider whether sending the whole collection directly would be simpler.
 
 **Discuss:** How does the context prompt help distinguish two otherwise similar paragraphs? Is every statement in the generated context supported by the source?
 
@@ -174,7 +174,7 @@ For this question, inspect `boreal-v2-3`, which states that readings are stored 
 
 ## 7. Rerank candidates and generate an answer
 
-Read `prompts/rerank.txt` and `rerank()` in `solution.py`. The reranker sends each candidate, its generated context, and the question to the local language model, asking for a relevance score from 0 to 10. It sorts candidates by those scores. This is pointwise LLM reranking, a local teaching substitute for the separate reranking model used in the article.
+Read `prompts/rerank.txt` and `rerank()` in `solution.py`. The reranker sends the question, each candidate’s guide title, stored context, and original passage to the local model, asking for a relevance score from 0 to 10. It sorts candidates by those scores. This is pointwise LLM reranking, a local teaching substitute for the separate reranking model used in the article.
 
 Compare the initial fused ranking and the reranked result using the same candidate and result counts:
 
@@ -189,7 +189,7 @@ Now ask for an answer using the reranked passages:
 python lab.py --impl solution answer "How do I resolve BG-27 on Boreal Gateway version 2?" --mode rerank --candidates 6 --top-k 3
 ```
 
-Open `prompts/answer.txt` to see how the model is asked to use the evidence and cite chunk IDs. Check the cited original passage: `boreal-v2-2` says to update the radio firmware before rebooting. The small model may make mistakes, omit citations, or stop mid-answer when it reaches the output limit. Try a question the guides cannot answer and see whether the model admits insufficient evidence.
+Open `prompts/answer.txt` to see how the model matches the product and version in the question to the guide title and cites original passages by chunk ID. Check the citation. `boreal-v2-2` says to update the radio firmware before rebooting. The reranker can tie the version 1 and version 2 passages, so compare the citation with the version in the question. Try asking the list price of Boreal Gateway version 2 and see whether the model reports that the guides provide no price.
 
 **Discuss:** Did reranking change the top results? How long did it take? A reranker can only reorder the candidates it receives; what happens if the relevant chunk never enters that set?
 
@@ -220,7 +220,7 @@ Anthropic reports relative reductions in retrieval failure of 49% for contextual
 ## What to submit
 
 1. A table of recall@1 and approximate evaluation time for the seven modes, plus selected recall@3 results. Note whether model runs were cold or warm.
-2. One raw paragraph and its generated context, with an explanation of whether the context is supported by its source.
+2. One raw paragraph and its stored context. Identify the guide title and the generated sentence, then explain which details the source supports.
 3. One HIT and one MISS, including the expected and returned IDs and a possible explanation.
 4. An answer with its cited IDs, checked against the original passages.
 5. A short discussion of chunking, semantic versus keyword search, rank fusion, reranking latency, prompt caching, and the limits of this evaluation.
@@ -232,7 +232,7 @@ Anthropic reports relative reductions in retrieval failure of 49% for contextual
 - For service or model errors, check `docker compose ps`, `docker compose logs db`, and `docker compose logs ollama`; ensure Docker Desktop is running and rerun setup if models are missing.
 - If reranking reports that the model returned no 0–10 score, retry or use the larger local model above; the tiny model does not always follow the scoring prompt.
 - If you change the source document, context prompt, or splitting behavior, rerun ingestion. Paragraph or document ID changes may also require updating `data/evaluation.json`.
-- Stop the lab containers with `docker compose down`. This lab's database volume and the shared Ollama model volume are retained. `docker compose down -v` also deletes those volumes, including models used by both labs, so they must be downloaded again.
+- Before starting the [MCP Campus Resource Finder](mcp.html), run `docker compose down` from this folder. This releases port `11435` and retains the database and shared Ollama models. Use `docker compose down` without `-v` to keep the downloaded models for the next lab.
 
 ## References
 

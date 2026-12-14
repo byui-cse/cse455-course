@@ -10,8 +10,8 @@ body-class: index-page
 
 ## MCP Architecture
 
-- **MCP Hosts**: Programs like Claude Desktop, IDEs, or your python application that want to access data through MCP
-- **MCP Clients**: Protocol clients that maintain 1:1 connections with servers
+- **MCP Hosts**: Applications such as Claude Desktop, an IDE, or this lab’s Python application that use MCP to access tools and data
+- **MCP Clients**: Components that communicate with an MCP server on behalf of a host
 - **MCP Servers**: Lightweight programs that each expose specific capabilities through the standardized Model Context Protocol (tools, resources, prompts)
 - **Local Data Sources**: Your computer's files, databases, and services that MCP servers can securely access
 - **Remote Services**: External systems available over the internet (e.g., through APIs) that MCP servers can connect to
@@ -20,7 +20,7 @@ body-class: index-page
 
 ## Goal
 
-Build a local assistant that can find BYU-Idaho student services and City of Rexburg information. You will inspect two small source-linked directories, expose two search functions as MCP tools, connect a client to the MCP server, and let a local language model choose which tool to call. The model runs in Ollama; no API key is needed.
+Build a local assistant that can find BYU-Idaho student services and City of Rexburg information. You will inspect two source-linked directories, use the Python MCP SDK v2 to connect a client and server, observe protocol negotiation, and let a local Ollama model choose which tool to call. No API key is needed.
 
 The directories are teaching snapshots compiled from official BYU-Idaho and City of Rexburg pages. Contact information, policies, eligibility, locations, and hours can change. Each entry links to its source; check the official page before relying on details.
 
@@ -35,6 +35,10 @@ sequenceDiagram
   participant S as Local MCP server
   participant D1 as Campus resources
   participant D2 as Rexburg information
+  C->>S: server/discover over stdio
+  S-->>C: Supported protocol versions and capabilities
+  C->>S: tools/list
+  S-->>C: Tool names, descriptions, and input schemas
   U->>C: Student question
   C->>L: Prompt and two tool definitions
   L->>C: Choose a tool and return arguments
@@ -53,13 +57,13 @@ sequenceDiagram
 ```
 -->
 
-![MCP sequence diagram](sequence-diagram-mcp.png)
+![MCP tool-call sequence after discovery](sequence-diagram-mcp.png)
 
-The MCP server and client use **stdio**: the client starts the server as a child process and exchanges protocol messages through its input and output streams. Ollama runs in Docker and is reached through a local port. MCP standardizes how the client discovers and calls the server's tool; Ollama handles the separate decision about whether that tool is useful for a question.
+The MCP server and client use **stdio**. The client starts the server as a child process and exchanges protocol messages over its input and output streams. Before the shown tool-call sequence, the client negotiates a protocol version with `server/discover` and requests tool definitions with `tools/list`. Ollama runs in Docker and decides whether a tool is useful for a question.
 
 !!! note "Another transport option"
 
-    MCP also supports [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/index), introduced in the March 2025 protocol revision. It uses an HTTP endpoint for client-server communication and can run statefully or statelessly. It supersedes the older HTTP+SSE transport and is the recommended choice for remote deployments. Stdio remains a good fit for local integrations like this lab, where the client launches the server.
+    For remote deployments, MCP uses [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/index). The 2026-07-28 revision removes protocol sessions. Older clients can still use the legacy handshake and session model with a compatible server. Stdio fits this lab because the client launches the server locally.
 
 ## Files
 
@@ -75,16 +79,13 @@ The MCP server and client use **stdio**: the client starts the server as a child
 
 ## Set up
 
-Install Python 3.11 or newer and Docker Desktop (Windows or macOS) or Docker Engine (Linux). The Qwen3 1.7B model download is about 1.4 GB, in addition to container and Python dependencies. CPU inference works but may be slow.
+Install Python 3.11 or newer and Docker Desktop (Windows or macOS) or Docker Engine (Linux). Complete the [Contextual Retrieval lab](rag.html) first. From that lab’s folder, run `docker compose down` to free port `11435` and keep the downloaded models. CPU inference works but may be slow.
 
 [Download mcp-campus-resources-lab.zip](../course/data/mcp-campus-resources-lab.zip)
 
-Open a terminal in `mcp-campus-resources`.
+Extract the ZIP and open a terminal in the folder containing `client.py` and `compose.yaml`.
 
-Both this lab and the Contextual Retrieval lab use the Docker image `ollama/ollama:0.12.11`, the volume `cse455-ollama-models`, and the language model `qwen3:1.7b`. Models downloaded in either lab are available to the other, and `ollama pull` skips models already present. The RAG lab also downloads `all-minilm:22m` for embeddings. Choose one setup path:
-
-1. **Reuse the RAG downloads (for future classes):** If you completed the updated RAG lab, its shared volume already contains `qwen3:1.7b`. Stop the RAG containers with `docker compose down` from the RAG folder, then follow the setup commands below. The `ollama pull` command will find the existing model and skip downloading it.
-2. **New install (use this for the current class):** If your earlier lab setup did not use the shared volume, continue with the setup commands below. They create `cse455-ollama-models` and download `qwen3:1.7b` into it.
+This lab reuses the Docker image `ollama/ollama:0.12.11`, the volume `cse455-ollama-models`, and the language model `qwen3:1.7b` from the Contextual Retrieval lab. Compose may report that the shared volume was created by the earlier project. The `ollama pull` command below reuses the existing model files. If you run this lab on its own, the same command downloads the roughly 1.4 GB model.
 
 **Windows PowerShell:**
 
@@ -96,7 +97,7 @@ docker compose up -d
 docker compose exec ollama ollama pull qwen3:1.7b
 ```
 
-If PowerShell blocks environment activation, use `\.venv\Scripts\python.exe` in place of `python` in the remaining Python commands.
+If PowerShell blocks environment activation, skip that line and use `.\.venv\Scripts\python.exe` in place of `python` in the remaining Python commands, including the dependency install.
 
 **macOS/Linux:**
 
@@ -156,19 +157,30 @@ The directory intentionally omits a definitive schedule for services whose hours
 
 ### 2. Read the MCP server and tools
 
-In `server.py`, `FastMCP` creates a server. The `@mcp.tool()` decorator exposes both `search_campus_resources` and `search_rexburg_information` to MCP clients. Their Python type hints become the tool input schemas, and their docstrings explain what each tool does and what its arguments mean.
+In `server.py`, `MCPServer` creates a server. The `@mcp.tool()` decorator exposes both `search_campus_resources` and `search_rexburg_information` to MCP clients. Their Python type hints become the tool input schemas, and their docstrings explain what each tool does and what its arguments mean.
 
 Each function loads its local JSON file, scores keyword overlap, and returns the best matches as JSON text. The functions are ordinary Python; MCP provides the standard way for a client to discover and call them. At the bottom, `mcp.run(transport="stdio")` starts the server using stdin and stdout.
+
+In this lab, “campus resources” means the services in the directory. The server exposes search tools. An MCP resource would expose content that a client can read by URI. [Python SDK resources](https://py.sdk.modelcontextprotocol.io/servers/resources/)
 
 ### 3. Follow tool discovery in the client
 
 In `client.py`, find `main()`:
 
-1. `StdioServerParameters` tells the MCP client how to run `server.py`.
-2. `stdio_client` starts that process and opens the two streams.
-3. `ClientSession` initializes the MCP connection.
-4. `session.list_tools()` asks the server which tools it exposes. You should see both the campus search and Rexburg search.
-5. `tool_specs()` converts the MCP tool names, descriptions, and JSON input schemas into the format Ollama's chat API accepts.
+1. `StdioServerParameters` tells the client how to run `server.py`.
+2. Entering `async with Client(...)` starts the subprocess. The client sends `server/discover` to negotiate a protocol version and learn the server’s capabilities. With an older server it can fall back to the `initialize` handshake.
+3. `client.list_tools()` sends `tools/list` to get the available tool names, descriptions, and input schemas.
+4. `tool_specs()` converts those tool definitions into the format Ollama's chat API accepts.
+
+Run a direct check of both tools over stdio. This command can run before Ollama is ready.
+
+```bash
+python client.py --check
+```
+
+Record the reported protocol version, expected to be `2026-07-28`, and the two discovered tool names. The check should return Academic Success and Tutoring and City Utilities and Billing, each with its official URL.
+
+To compare with the older handshake against the same server, run `python client.py --check --legacy`. Compare the reported protocol version and the tool results. [Python SDK protocol versions](https://py.sdk.modelcontextprotocol.io/protocol-versions/)
 
 Notice that the client does not hard-code the search tool's parameter schema. It reads it from the MCP server. A different model host could use the same server and tool definition with an adapter for that host's tool format.
 
@@ -177,7 +189,7 @@ Notice that the client does not hard-code the search tool's parameter schema. It
 Run the client:
 
 ```bash
-python client.py
+python client.py --show-results
 ```
 
 Ask one question from each group and watch which tool the model selects:
@@ -190,18 +202,30 @@ The terminal prints `[MCP call]` with the selected tool name and arguments. In `
 
 1. The client sends the question and discovered tool definitions to Ollama with `tool_choice` left to the model.
 2. If Ollama returns a tool call, the client reads its name and arguments.
-3. `session.call_tool(...)` sends that request to the MCP server. Both tools are discovered from MCP, so the client does not need separate hard-coded schemas.
+3. `client.call_tool(...)` sends that request to the MCP server. With `--show-results`, the client prints the tool output before passing it to Ollama.
 4. The client adds the tool result to the conversation and asks Ollama to produce the student-facing answer.
 
 Try “Tell me a joke” too. The model may answer without calling either search tool. This makes the tool-choice step visible: the model receives two available capabilities, then decides which one fits the request—or whether neither is needed.
 
 ### 5. Trace the data and inspect the answer
 
+In the parking answer, check whether any reported hours refer to the Police Department office or to when a parking restriction applies. Compare each claim against the record and its official source.
+
 Ask: “I need help with stress and anxiety. What campus resource can I contact?” Check the printed MCP call, arguments, returned JSON, and final answer. Does the answer link to the Counseling Center? Did it avoid claiming a current appointment slot or unsupported eligibility?
 
-Now ask about a campus or city service missing from the directories. The selected tool should return no matches, and the assistant should say that the directory does not have a match rather than fabricate an office. The client system prompt gives a general BYU-Idaho support contact for missing campus services.
+Now try “Does BYU-Idaho have an observatory? Search the campus directory for observatory.” Check the actual tool query and result. If the tool returns no matches, look for an answer that says the directory has no match. The client system prompt gives a general BYU-Idaho support contact for missing campus services.
 
 The dataset contains health and counseling links for navigation. The assistant is not a medical or crisis service: the prompt directs emergencies to 911 and after-hours mental health crises to call or text 988.
+
+### Optional: Try a tool that asks you a follow-up question
+
+```bash
+python client.py --parking-demo
+```
+
+The client directly calls `find_parking_source`. Choose `campus` when the server asks where you plan to park, then run the demo again and choose `city`. Compare the two official links. This exercise runs without Ollama.
+
+In `server.py`, a `Resolve` function returns an `Elicit` question. The server replies with `input_required`. The client calls `handle_parking_question` and retries the tool call with your answer. [Python SDK multi-round-trip requests](https://py.sdk.modelcontextprotocol.io/handlers/multi-round-trip/)
 
 ## Build on the example
 
@@ -212,17 +236,21 @@ Pick one small change and make it, then restart the client:
 - Add another official BYU-Idaho resource to `campus_resources.json`, including its source URL and useful search keywords.
 - Add another Rexburg city topic to `rexburg_information.json`, then see whether `search_rexburg_information` can find it without changes to the client.
 - Improve ranking so an exact phrase match in a service name ranks above a broad keyword match.
-- Add a second MCP tool, such as `list_resource_categories`, and inspect how the client discovers it without hard-coding it.
+- Add another MCP tool, such as `list_resource_categories`, and inspect how the client discovers it.
 - Change the client prompt so the assistant asks a brief follow-up question when the student's need is too vague to search well.
 
-For each change, ask the tool directly through a sample question and check the output against its source page.
+For each change, ask a test question, inspect the tool output, and check it against its source page.
+
+As an optional exercise, write an Agent Skill that explains how to choose a directory, verify the result, and cite the official page. A skills-capable host can load a local `SKILL.md` and follow its instructions with available tools, such as a browser or this lab’s MCP search tools. This lab’s Python client would need a skill loader to activate it automatically. [Agent Skills specification](https://agentskills.io/specification)
+
+The MCP Skills extension lets a server publish that same skill to hosts that support the extension. Local skills can be used independently of MCP. [MCP Skills extension](https://skills.extensions.modelcontextprotocol.io/)
 
 ## What to submit
 
 1. A brief description of the change you made and the file or function you changed.
 2. The question you used to exercise it, the MCP tool name and arguments shown in the terminal, and the assistant's answer.
 3. The matching source entry or official page, with a short explanation of whether the answer is supported by that evidence. If you added a new directory entry, include its source URL.
-4. One observation about MCP tool discovery or tool choice—for example, how the client learned about a new tool, or when the model chose not to call either search tool.
+4. The negotiated protocol version and two discovered tool names from the direct check, plus one observation about tool discovery or tool choice.
 5. In your own words, what did this activity teach you about what an MCP server provides and how a client uses its tools?
 
 ## Troubleshooting and cleanup
