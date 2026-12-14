@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<title>"Mini Lesson: Agent Memory"</title>
+    <style>
+        @font-face {
+            font-family: 'icomoon';
+            src: url('https://byui-cse.github.io/cse455-course/shared/fonts/byui/icomoon.eot');
+            src: url('https://byui-cse.github.io/cse455-course/shared/fonts/byui/icomoon.eot#iefix-8k8p81') format('embedded-opentype'), url('https://byui-cse.github.io/cse455-course/shared/fonts/byui/icomoon.ttf') format('truetype'), url('https://byui-cse.github.io/cse455-course/shared/fonts/byui/icomoon.woff') format('woff'), url('https://byui-cse.github.io/cse455-course/shared/fonts/byui/icomoon.svg#icomoon') format('svg');
+            font-weight: normal;
+            font-style: normal;
+        }
+    </style>
+    <link rel="stylesheet" type="text/css" href="https://byui-cse.github.io/cse455-course/shared/reset.css">
+    <link rel="stylesheet" type="text/css" href="https://byui-cse.github.io/cse455-course/shared/fonts/fontawesome/css/all.min.css">
+    <link rel="stylesheet" type="text/css" href="https://byui-cse.github.io/cse455-course/shared/lib/katex/katex.min.css">
+    <link rel="stylesheet" type="text/css" href="https://byui-cse.github.io/cse455-course/shared/lib/highlight/styles/monokai-sublime.min.css">
+	<link rel="stylesheet" type="text/css" href="https://byui-cse.github.io/cse455-course/shared/main.css?v1.5">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
+
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,100;0,300;0,400;0,500;0,700;0,900;1,100;1,300;1,400;1,500;1,700;1,900&display=swap" rel="stylesheet">    
+    <meta charset="utf-8">
+
+</head>
+<body class="index-page">
+     <div id="modal-screen">
+        <div id="contents-wrapper">
+            <div class="toc">
+<ul>
+<li><a href="#agent-memory-make-the-next-run-better">Agent Memory: Make the Next Run Better</a><ul>
+<li><a href="#how-the-pieces-fit">How the pieces fit</a></li>
+<li><a href="#1-set-up">1. Set up</a></li>
+<li><a href="#2-inspect-the-trace">2. Inspect the trace</a></li>
+<li><a href="#3-update-a-fact">3. Update a fact</a></li>
+<li><a href="#4-save-and-recall-an-incident">4. Save and recall an incident</a></li>
+<li><a href="#5-review-a-rule-and-test-its-effect">5. Review a rule and test its effect</a></li>
+<li><a href="#6-see-what-expires-with-the-conversation">6. See what expires with the conversation</a></li>
+<li><a href="#what-to-submit">What to submit</a></li>
+<li><a href="#troubleshooting-and-cleanup">Troubleshooting and cleanup</a><ul>
+<li><a href="#optional-extension">Optional extension</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+</div>
+
+            <a href="#" id="hide-contents" title="Close Table of Contents"><i class="far fa-window-close"></i></a>
+        </div>
+    </div>
+	<header>
+        <span class="icon-byui-logo"></span>
+        <div id="titles">
+            <h1>CSE 455 - Developing AI Systems</h1>
+            <h2>"Mini Lesson: Agent Memory"</h2>
+            <nav><a href="https://byui-cse.github.io/cse455-course"><i class="fas fa-home"></i></a><a href="https://byui-cse.github.io/cse455-course/prep-module/">Prep Module</a><a href="https://byui-cse.github.io/cse455-course/module-01/">Module 1</a><a href="https://byui-cse.github.io/cse455-course/module-02/">Module 2</a><a href="https://byui-cse.github.io/cse455-course/module-03/">Module 3 - 6</a><a href="https://byui-cse.github.io/cse455-course/mini-lessons/">Mini Lessons</a></nav>
+        </div>
+        <a href="#" id="show-contents" title="Show Table of Contents"><i class="far fa-list-alt"></i></a>
+    </header>
+	<article>
+		<h1 id="agent-memory-make-the-next-run-better">Agent Memory: Make the Next Run Better</h1>
+<p>You’ll run a fictional campus help desk, inspect a failed parking lookup, and decide what information should carry forward to a fresh run. You’ll replace an outdated fact, record a past incident, and review a rule that changes how the assistant handles ambiguous questions. The guides, locations, and notices in this lab are fictional.</p>
+<p>Allow about 45–60 minutes, plus any model download. Read and run the completed solution. The exercise is to make memory decisions and test them. No API key is needed.</p>
+<h2 id="how-the-pieces-fit">How the pieces fit</h2>
+<table>
+<thead>
+<tr>
+<th>Memory</th>
+<th>What it holds in this lab</th>
+<th>When it is useful</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Working</td>
+<td>Messages in the current chat</td>
+<td>The student clarifies a question they just asked.</td>
+</tr>
+<tr>
+<td>Semantic</td>
+<td>The current permit application location, with a notice ID and effective date</td>
+<td>The student asks where to apply now.</td>
+</tr>
+<tr>
+<td>Episodic</td>
+<td>A past parking mix-up, with the source trace ID</td>
+<td>The student asks what happened in that incident.</td>
+</tr>
+<tr>
+<td>Procedural</td>
+<td>A reviewed instruction for routing ambiguous parking questions</td>
+<td>A student asks about parking and the location is unclear.</td>
+</tr>
+</tbody>
+</table>
+<p>Working memory describes how long the information lasts. The three other rows describe what information is stored. The fact, incident, and rule in this lab are all durable across runs. A saved trace is evidence for deciding what belongs in durable memory. <a href="https://ai.engineer/talks/KGFyOtl5ktI-giving-ai-agents-memory-that-learns">Giving AI Agents Memory That Learns</a></p>
+<h2 id="1-set-up">1. Set up</h2>
+<p><a href="../course/data/agent-memory-lab.zip">Download agent-memory-lab.zip</a></p>
+<p>Install Python 3.11 or later and Docker with Linux containers. Extract the ZIP and open a terminal in the folder containing <code>lab.py</code> and <code>compose.yaml</code>. The runner uses Python’s standard library. On systems that use <code>python3</code>, substitute it for <code>python</code> in the commands.</p>
+<p>If another course lab is running on port <code>11435</code>, run <code>docker compose down</code> from that lab’s folder first. This lab is standalone. It reuses <code>ollama/ollama:0.12.11</code> and the <code>cse455-ollama-models</code> volume if they are present.</p>
+<div class="codehilite"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--wait
+docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>ollama<span class="w"> </span>ollama<span class="w"> </span>pull<span class="w"> </span>qwen3:1.7b
+docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>ollama<span class="w"> </span>ollama<span class="w"> </span>list
+python<span class="w"> </span>lab.py<span class="w"> </span>inspect
+</code></pre></div>
+
+<p>Confirm that Ollama lists <code>qwen3:1.7b</code> and that the memory view shows the starting fact <code>fact-permit-v1</code>. A first-time model download is about 1.4 GB. Compose may report that the shared volume was created by another project.</p>
+<h2 id="2-inspect-the-trace">2. Inspect the trace</h2>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>lab.py<span class="w"> </span>trace
+</code></pre></div>
+
+<p>Find the initial question, the lookup that followed, and the student’s correction in <code>trace-parking-01</code>. What did the assistant assume? Which event shows that the assumption was wrong? Write down one detail worth saving and one detail you would leave in the trace.</p>
+<p>In <code>lab.py</code>, read <code>run_turn()</code> to see what the live trace captures. A small set of desk rules recognizes the fictional parking scenarios. Ollama classifies other requests, such as the tutoring question. The runner prints where the intent came from, the action it took, and the loaded record IDs. It appends the evidence to <code>state/runs.jsonl</code>.</p>
+<h2 id="3-update-a-fact">3. Update a fact</h2>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>lab.py<span class="w"> </span>ask<span class="w"> </span>--memory<span class="w"> </span>semantic<span class="w"> </span><span class="s2">&quot;Where do I apply for a campus-lot permit?&quot;</span>
+</code></pre></div>
+
+<p>Record the location and cited notice. Open <code>data/desk.json</code> and compare the dates and wording of the two permit notices. Decide which notice should answer a question about the current process.</p>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>lab.py<span class="w"> </span>update-fact
+python<span class="w"> </span>lab.py<span class="w"> </span>inspect
+python<span class="w"> </span>lab.py<span class="w"> </span>ask<span class="w"> </span>--memory<span class="w"> </span>semantic<span class="w"> </span><span class="s2">&quot;Where do I apply for a campus-lot permit?&quot;</span>
+</code></pre></div>
+
+<p>The old notice should now be marked <code>superseded</code>. The fresh run should load <code>fact-permit-v2</code> and direct students to the portal. Check the loaded ID and the cited source. The older fact remains in the memory file so you can explain why the answer changed.</p>
+<h2 id="4-save-and-recall-an-incident">4. Save and recall an incident</h2>
+<p>Write a one-sentence account of the failed lookup and what the student clarified. Pass your sentence to <code>remember-episode</code>. For example:</p>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>lab.py<span class="w"> </span>remember-episode<span class="w"> </span><span class="s2">&quot;The assistant looked up city-street parking first, then the student clarified they needed a university-owned lot.&quot;</span>
+python<span class="w"> </span>lab.py<span class="w"> </span>ask<span class="w"> </span>--memory<span class="w"> </span>episodic<span class="w"> </span><span class="s2">&quot;What happened in the previous parking incident?&quot;</span>
+python<span class="w"> </span>lab.py<span class="w"> </span>ask<span class="w"> </span>--memory<span class="w"> </span>episodic<span class="w"> </span><span class="s2">&quot;Who handles permits for marked public streets near campus?&quot;</span>
+</code></pre></div>
+
+<p>The first answer should cite <code>episode-parking-01</code> and its original trace. In the second run, the historical memory is still available, but the explicit request should use the city lookup. Compare the action and citation. A past example can explain what happened in that case without deciding what today’s student means.</p>
+<h2 id="5-review-a-rule-and-test-its-effect">5. Review a rule and test its effect</h2>
+<p>Draft a procedure for the failure you observed. Say when to ask about the parking area and how to handle an explicit location. Pair your note with the action the runner should execute when it classifies the parking area as unspecified. Read the sample and check that the explanation matches the selected action.</p>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>lab.py<span class="w"> </span>propose-rule<span class="w"> </span><span class="s2">&quot;Ask whether the student means a campus lot or a city street when the parking area is unclear.&quot;</span><span class="w"> </span>--ambiguous-action<span class="w"> </span>clarify
+python<span class="w"> </span>lab.py<span class="w"> </span>inspect
+python<span class="w"> </span>lab.py<span class="w"> </span>ask<span class="w"> </span>--memory<span class="w"> </span>procedural<span class="w"> </span><span class="s2">&quot;Where do I get a parking permit near campus?&quot;</span>
+</code></pre></div>
+
+<p>The rule should have status <code>draft</code>. Check the run’s <strong>Loaded memory</strong> line to see what the runner could use. Review the draft against <code>trace-parking-01</code>. Is the scope clear? Does the chosen action fit that scope? Approve the rule using the ID printed by <code>propose-rule</code>.</p>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>lab.py<span class="w"> </span>approve-rule<span class="w"> </span>rule-001
+python<span class="w"> </span>lab.py<span class="w"> </span>ask<span class="w"> </span>--memory<span class="w"> </span>procedural<span class="w"> </span><span class="s2">&quot;Where do I get a parking permit near campus?&quot;</span>
+python<span class="w"> </span>lab.py<span class="w"> </span>evaluate
+</code></pre></div>
+
+<p>Look for <code>rule-001</code> in the fresh run’s loaded IDs and <strong>Applied rule</strong> line. In a new workspace, <code>rule-001</code> is the first draft. If you wrote another draft, use its printed ID.</p>
+<p>The evaluation compares fresh runs with and without the approved rule on two ambiguous questions, two explicit locations, and an unrelated tutoring request. The simulated help desk’s old default is to use the city lookup for unspecified parking. Record the actual actions from both runs. If an action differs from the expected result, check the model’s intent classification and whether the runner applied the rule.</p>
+<h2 id="6-see-what-expires-with-the-conversation">6. See what expires with the conversation</h2>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>lab.py<span class="w"> </span>chat<span class="w"> </span>--memory<span class="w"> </span>procedural
+</code></pre></div>
+
+<p>Enter these messages one at a time:</p>
+<ol>
+<li><code>Where do I get a parking permit near campus?</code></li>
+<li><code>The first one.</code></li>
+<li><code>quit</code></li>
+</ol>
+<p>Check that the second turn uses the campus lookup. The earlier chat gives “the first one” its meaning. Try the same reply on its own, then repeat the ambiguous question in a fresh run:</p>
+<div class="codehilite"><pre><span></span><code>python<span class="w"> </span>lab.py<span class="w"> </span>ask<span class="w"> </span>--memory<span class="w"> </span>procedural<span class="w"> </span><span class="s2">&quot;The first one.&quot;</span>
+python<span class="w"> </span>lab.py<span class="w"> </span>ask<span class="w"> </span>--memory<span class="w"> </span>procedural<span class="w"> </span><span class="s2">&quot;Where do I get a parking permit near campus?&quot;</span>
+</code></pre></div>
+
+<p>Both fresh runs should show zero prior chat messages and load the approved rule. The reply on its own has no earlier options to refer to. The full parking question should ask for the location again. Compare these results with the durable semantic, episodic, and procedural records.</p>
+<h2 id="what-to-submit">What to submit</h2>
+<ol>
+<li>The trace ID and the event that revealed the routing mistake.</li>
+<li>One row for each of the four memory categories above. Include the record ID where applicable, when the information should load, and what you observed.</li>
+<li>Your approved rule and the baseline versus approved-rule evaluation table. Explain one improvement, regression, or remaining failure. Cite the relevant trace evidence.</li>
+</ol>
+<h2 id="troubleshooting-and-cleanup">Troubleshooting and cleanup</h2>
+<ul>
+<li>If the model is unavailable, check <code>docker compose ps</code> and <code>docker compose exec ollama ollama list</code>. Run the setup commands again if needed.</li>
+<li>If you want to start the exercise again, use <code>python lab.py --state-dir practice-state inspect</code> and put <code>--state-dir practice-state</code> before every subsequent subcommand. This gives your new exercise its own memory and trace files.</li>
+<li>To stop Ollama, run <code>docker compose down</code> from this folder. This releases the port and retains the model.</li>
+</ul>
+<h3 id="optional-extension">Optional extension</h3>
+<p>Copy the approved procedure into a local <code>SKILL.md</code> and try it in a skills-capable host. Compare how that host loads the instruction with how the Python runner loads a procedural record. <a href="https://agentskills.io/specification">Agent Skills specification</a></p>
+	</article>
+	<script src="https://byui-cse.github.io/cse455-course/shared/lib/highlight/highlight.pack.js"></script>
+	<script src="https://byui-cse.github.io/cse455-course/shared/lib/katex/katex.min.js"></script>
+    <script src="https://byui-cse.github.io/cse455-course/shared/lib/katex/contrib/auto-render.min.js"></script>
+	<script src="https://byui-cse.github.io/cse455-course/shared/lib/smartquotes/smartquotes.min.js"></script>
+    <script src="https://byui-cse.github.io/cse455-course/shared/lib/copy/copy.js"></script>
+    <script>
+
+        /* Startup scripts for katex rendering */
+    	renderMathInElement(document.body,
+		{
+			delimiters: [
+				{left: "$$", right: "$$", display: true},
+				{left: "$", right: "$", display: false},
+			]
+    	});
+
+        /* Highlighting code */
+    	hljs.initHighlightingOnLoad();
+    	var elements = document.querySelectorAll('.language-text')
+		for (var i = 0; i < elements.length; i++) {
+  			elements[i].classList.add('hljs');
+		}
+
+        /* TOC support */
+        var hideContents = function(e){
+            console.log(e.target);
+            if(e.target.id === 'modal-screen' || e.target.nodeName.toLowerCase() === 'i') {
+                e.preventDefault();
+                document.querySelector('#contents-wrapper').classList.remove('active');
+                document.querySelector('#modal-screen').classList.remove('active');
+            }
+        }
+
+        var showContents = function(e){
+            e.preventDefault();
+            document.querySelector('#contents-wrapper').classList.add('active');
+            document.querySelector('#modal-screen').classList.add('active');
+        }
+
+        document.querySelector("#hide-contents").addEventListener('click', hideContents);
+        document.querySelector("#modal-screen").addEventListener('click', hideContents);
+        document.querySelector("#show-contents").addEventListener('click', showContents);
+    	
+    </script>
+</body>
+</html>
